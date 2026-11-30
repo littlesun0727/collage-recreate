@@ -18,6 +18,8 @@ from .cutout import subject
 def analysis_bbox(run, analysis):
     with Image.open(run/"prepared/reference.png") as image:
         canvas = image.convert("RGB")
+    if list(canvas.size) != analysis["reference_size"]:
+        canvas = canvas.resize(tuple(analysis["reference_size"]), Image.Resampling.LANCZOS)
     draw = ImageDraw.Draw(canvas)
     labels = []
     for obj in analysis["objects"]:

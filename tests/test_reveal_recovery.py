@@ -17,6 +17,27 @@ from collage.storage import read, save
 
 
 class RecoveryTest(unittest.TestCase):
+    def test_provider_canvas_recovers_complete_part_and_refetches_invalid_parts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            task = Path(tmp)
+            def png(size):
+                buf = io.BytesIO()
+                Image.new("RGBA", size, "red").save(buf, "PNG")
+                return buf.getvalue()
+
+            data = png((49, 64))
+            (task/"layers_aug_00.part").write_bytes(data)
+            (task/"layers_aug_01.part").write_bytes(data[:40])
+            (task/"layers_aug_02.part").write_bytes(png((98, 128)))
+            output = {"resized_image": "reference", "layers_aug": ["bg", "one", "two"]}
+            get = Mock(return_value=Mock(content=data))
+            for _ in range(2):
+                report = download_layers(task, output, (75, 100), get, time.monotonic()+30, time.sleep)
+                self.assertTrue(report["complete"])
+            self.assertCountEqual([call.args[0] for call in get.call_args_list], ["reference","one","two"])
+            self.assertFalse(list(task.glob("*.part")))
+            self.assertEqual(layer_image(task, 1, (75, 100), True).size, (75, 100))
+
     def test_refill_slots_retry_and_skip_only_failed_index(self):
         with tempfile.TemporaryDirectory() as tmp:
             task = Path(tmp)

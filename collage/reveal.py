@@ -10,6 +10,7 @@ from .timings import log
 from .lettering import finish_text_layers, fixed_base
 from .object_roles import is_customer_photo
 from .reveal_transport import fetch_batch, reserve_submission
+from .reveal_download import canvas_size, check_canvas
 from .reveal_order import scene_order
 from .storage import read, save
 
@@ -41,6 +42,7 @@ def request_object(target, size, padding=.1, padding_mode='capped'):
 
 
 def layer_image(task, index, size, alpha):
+    canvas = canvas_size(task)
     for variant in ("aug", "base"):
         path = task / f"layers_{variant}_{index:02d}.png"
         if not path.exists():
@@ -49,10 +51,9 @@ def layer_image(task, index, size, alpha):
             with Image.open(path) as im:
                 if im.format != "PNG" or (alpha and "A" not in im.getbands()):
                     continue
-                if abs(im.width / im.height / (size[0] / size[1]) - 1) > .02:
-                    continue
+                check_canvas(im.size, size, canvas)
                 image = im.convert("RGBA" if alpha else "RGB").resize(size, Image.Resampling.LANCZOS)
-        except OSError as exc:
+        except (OSError, ValueError) as exc:
             log(f"读取 {path.name} 失败，尝试备用版本：{exc}")
             continue
         if not alpha or image.getchannel("A").getbbox():

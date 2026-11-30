@@ -151,13 +151,16 @@ def photo_source(obj, binding, sources, masks):
     return source
 
 
-def deliver(run, analysis, catalog, bindings, files, outputs=None, masks=None):
+def deliver(run, analysis, catalog, bindings, files, outputs=None, masks=None, cached_layers=None):
     if outputs is None:
         outputs = run
     sources = {a["id"]: a["asset_id"] for a in catalog}
     photos = {p["slot_id"]: p for p in bindings}
     objects = {o["id"]: o for o in analysis["objects"]}
-    lettering = read(run/"lettering.json") if (run/"lettering.json").is_file() else {}
+    if cached_layers is None:
+        lettering = read(run/"lettering.json") if (run/"lettering.json").is_file() else {}
+    else:
+        lettering = cached_layers.lettering
     layers = []
     with ZipFile(run/"delivery.tmp", "w") as archive:
         for ident, path in (masks or {}).items():
@@ -165,7 +168,9 @@ def deliver(run, analysis, catalog, bindings, files, outputs=None, masks=None):
         # Older Reveal manifests may list retained objects in extraction order.
         manifest = run/"reveal/scene-order.json"
         order = analysis["layer_order"]
-        if manifest.is_file():
+        if cached_layers is not None:
+            order = cached_layers.order
+        elif manifest.is_file():
             saved = read(manifest)
             if isinstance(saved, list):
                 retained = set(saved)
@@ -181,6 +186,9 @@ def deliver(run, analysis, catalog, bindings, files, outputs=None, masks=None):
                 source = photo_source(obj, photos[oid], sources, masks)
                 if source is None:
                     continue
+            elif cached_layers is not None:
+                source = cached_layers.sources[oid]
+                archive.writestr(source["file"], cached_layers.tiles[source["file"]])
             else:
                 if obj["kind"] in ("overlay", "frame") and oid not in files:
                     log(f"{oid} 缺少提取结果，跳过交付")
@@ -244,7 +252,7 @@ def extract_and_save(run, analysis, clean, compose):
     return files
 
 
-def assemble(run, outputs, analysis, catalog, timings=None, originals=None):
+def assemble(run, outputs, analysis, catalog, timings=None, originals=None, *, cached_layers=None):
     def measured(stage, func, *args):
         if timings is None:
             return run_stage(stage, func, *args)
@@ -252,7 +260,7 @@ def assemble(run, outputs, analysis, catalog, timings=None, originals=None):
             return run_stage(stage, func, *args)
 
     bg = next(obj for obj in analysis["objects"] if obj["id"] == analysis["layer_order"][0])
-    if timings:
+    if timings and cached_layers is None:
         clean_plan = "并行清底" if bg.get("background_type") == "reference_clean" else "跳过清底"
         timings.emit("assemble", f"并行启动 binding、cutout_masks 和 reveal；背景 {bg.get('background_type')}，{clean_plan}")
     assets = Queue()
@@ -265,7 +273,7 @@ def assemble(run, outputs, analysis, catalog, timings=None, originals=None):
 
     with ThreadPoolExecutor(max_workers=4) as workers:
         clean = None
-        if bg.get("background_type") == "reference_clean":
+        if cached_layers is None and bg.get("background_type") == "reference_clean":
             clean = workers.submit(measured, "reference_clean", background.clean, run, bg, analysis["reference_size"])
         masks = workers.submit(measured, "cutout_masks", batch_masks, run, iter(assets.get, None), originals)
         binding = workers.submit(measured, "binding", bind)
@@ -297,10 +305,14 @@ def assemble(run, outputs, analysis, catalog, timings=None, originals=None):
 
             return preview.compose(size, scene, draw)
 
-        layers = workers.submit(measured, "reveal", extract_and_save, run, analysis, clean, compose)
+        if cached_layers is None:
+            layers = workers.submit(measured, "reveal", extract_and_save, run, analysis, clean, compose)
         bindings = binding.result()
         materials = catalog.result() if isinstance(catalog, Future) else catalog
-        measured("delivery", deliver, run, analysis, materials, bindings, layers.result(), outputs, masks.result())
+        if cached_layers is None:
+            measured("delivery", deliver, run, analysis, materials, bindings, layers.result(), outputs, masks.result())
+        else:
+            measured("delivery", deliver, run, analysis, materials, bindings, {}, outputs, masks.result(), cached_layers)
 
 
 def finish(run):

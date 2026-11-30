@@ -18,6 +18,26 @@
 
 再次使用同一个结果根目录时，历史交付和中间产物保存在该目录的 `artifacts/history/`，新运行重新调用所需服务。异常退出若遗留 `artifacts/.running`，确认旧进程已退出后再移除该文件。目录入口和以下旧 HTTP 入口共用依赖及模型环境变量。
 
+### 可选的参考图缓存
+
+`python pipeline.py D:\jobs\case-001 --cache_dir D:\jobs\layout-cache` 启用跨 case 复用。`--cache-dir` 是同义参数。省略参数时按原流程完整解析。
+
+`catalog_cache.json` 是一个 JSON 对象，键是参考图哈希，值是缓存目录下的直接子文件夹名。每个子文件夹保存同一次成功交付的 `analysis.json`、`scene.json` 和 `delivery.zip`。首次成功解析自动登记。手动登记历史输出时，使用 `collage.output_cache.reference_key` 对该 case 的 `artifacts/prepared/reference.png` 算键（SHA-256，先输入两个大端 32 位无符号整数表示宽高，再输入逐行 RGBA 像素）。模型、提示词或解析规则升级时，可指定新的缓存目录。
+
+命中后仍对本单素材执行分类、绑定和按需抠图。固定图层遵循旧 scene 的交付结果。独立文字直接复制 PNG，嵌入的文字随承载层复用。对 analysis 中预期独立提取的装饰和边框，只有缺失至少 3 个且达到预期数量的 50% 才重新拆层。交付时省略的全透明纯色背景可以直接复用该 scene。其他背景、照片槽位和 scene 引用的固定 PNG 仍需完整。重拆沿用已校验的 analysis，重建结果通过检查后会更新缓存索引。命中情况见 `artifacts/pipeline.log`。
+
+精确哈希未命中时会在本地比较相似指纹。缓存根目录的 `reference-match-v1.sqlite3` 保存指纹、核对用的小图、文字区域和清晰度采样。按宽高比筛选后，最多读取 3 个候选的预览，检查对齐、局部像素差和透明度。多个候选同时通过或局部差异过大时，走完整解析。旧缓存仍可精确命中；首次精确命中有效交付包时，会用该次参考图补登记指纹。
+
+缩小、压缩后的同图可沿用高清模板画布；轻微裁边会同步变换画布、图层坐标和固定 PNG。若本次宽、高均比匹配区域大至少 10%，会用原生像素采样检查是否有新增细节。相同或略高分辨率则要求多个采样区域同时显示更清晰的边缘。判定升级后沿用换算后的 analysis，在本次参考图上重做清底（按需）与分层。完整构图的高清结果通过检查后优先用于后续请求。日志记录候选哈希前缀、指纹距离、拒绝原因、裁切范围、质量选择和匹配总耗时（含参考图哈希和固定层读取）。
+
+已有历史缓存也可以一次补建相似索引：
+
+```powershell
+python -m collage.output_cache --cache-dir D:\jobs\layout-cache --history-dir D:\jobs\benchmark-run-006
+```
+
+该命令从历史 case 的 `artifacts/prepared/reference.png` 计算像素哈希，仅为 `catalog_cache.json` 已登记且尺寸对应的模板添加匹配信息。
+
 ## 旧 HTTP 联调入口
 
 上传一张参考图和一组客户静态图，取得版式分析，再取得可在 App 中逐层绘制的场景素材包。首版联调协议见 [鸿蒙接口](docs/harmony-api.md)。

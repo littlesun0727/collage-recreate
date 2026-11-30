@@ -4,6 +4,7 @@ import json
 import re
 import sys
 from pathlib import Path
+from time import perf_counter
 from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
@@ -93,7 +94,7 @@ def archive_previous(artifacts, outputs):
             path.rename(previous/name)
 
 
-def run_case(case_dir, output_dir=None):
+def run_case(case_dir, output_dir=None, cache_dir=None):
     case = Path(case_dir).resolve(strict=True)
     root = case if output_dir is None else Path(output_dir).resolve()
     artifacts, outputs = root/"artifacts", root/"outputs"
@@ -129,16 +130,43 @@ def run_case(case_dir, output_dir=None):
                 materials = worker.submit(prepare_materials, artifacts, reference, originals, timings)
                 stage = "analysis"
                 save(artifacts/"status.json", {"status": "processing", "stage": stage})
+                cache_key = None
+                replaces = None
+                cached_analysis = cached_layers = None
                 with timings.stage(stage):
-                    analysis = vlm.analyze(artifacts, size)
+                    if cache_dir is not None:
+                        from collage import output_cache
+                        started = perf_counter()
+                        try:
+                            cache_root = Path(cache_dir).resolve()
+                            reference_path = artifacts/"prepared/reference.png"
+                            cache_key = output_cache.reference_key(reference_path)
+                            cached_analysis, cached_layers, replaces = output_cache.lookup_reference(
+                                cache_root, cache_key, size, reference_path)
+                        except Exception as exc:
+                            timings.emit("cache", f"缓存不可用：{type(exc).__name__} {str(exc)[:180]}")
+                        hit = "固定层和 analysis" if cached_layers else "仅 analysis" if cached_analysis else "未命中"
+                        timings.emit("cache", f"{hit}，匹配总耗时 {(perf_counter()-started)*1000:.0f} ms（含哈希与缓存读取）")
+                    analysis = cached_analysis if cached_analysis is not None else vlm.analyze(artifacts, size)
                 save(outputs/"analysis.json", analysis, indent=2)
                 timings.emit(stage, f"已写入 outputs/analysis.json，对象数 {len(analysis['objects'])}")
                 draw("analysis_bbox", preview.analysis_bbox, artifacts, analysis)
                 stage = "assemble"
                 save(artifacts/"status.json", {"status": "processing", "stage": stage})
-                pipeline.assemble(artifacts, outputs, analysis, materials, timings, originals)
+                if cached_layers is None:
+                    pipeline.assemble(artifacts, outputs, analysis, materials, timings, originals)
+                else:
+                    pipeline.assemble(artifacts, outputs, analysis, materials, timings, originals, cached_layers=cached_layers)
             draw("final_preview", preview.final, artifacts, outputs, originals)
             save(artifacts/"status.json", {"status": "ready"})
+            if cache_key is not None and cached_layers is None:
+                try:
+                    if cached_analysis is None or output_cache.read_layers(outputs, analysis) is not None:
+                        output_cache.publish_outputs(cache_root, cache_key, outputs, reference_path, replaces)
+                        timings.emit("cache", f"已登记模板 {cache_key[:12]}" +
+                                     (f"，升级自 {replaces[:12]}" if replaces else ""))
+                except Exception as exc:
+                    timings.emit("cache", f"缓存写入失败：{type(exc).__name__}")
             timings.emit("case", f"交付完成 {outputs}；预览问题 {len(issues)} 项")
         except Exception as exc:
             save(artifacts/"status.json", {"status": "failed", "stage": getattr(exc, "stage", stage),
@@ -155,6 +183,7 @@ def run_case(case_dir, output_dir=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("case_dir", type=Path)
+    parser.add_argument("--cache-dir", "--cache_dir", type=Path, help="optional shared output cache directory")
     destination = parser.add_mutually_exclusive_group()
     destination.add_argument("output_dir", type=Path, nargs="?", help="root for outputs/ and artifacts/")
     destination.add_argument("--output-dir", "--output_dir", type=Path, dest="output_option")
@@ -163,7 +192,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     try:
         configure(args.api_config)
-        print(run_case(args.case_dir, args.output_option or args.output_dir))
+        print(run_case(args.case_dir, args.output_option or args.output_dir, cache_dir=args.cache_dir))
     except Exception as exc:
         print(exc, file=sys.stderr)
         sys.exit(1)
