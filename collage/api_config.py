@@ -15,7 +15,7 @@ FIELDS = {
     "binding": {"url": "COLLAGE_BIND_URL", "model": "COLLAGE_BIND_MODEL",
                 "api_key": "COLLAGE_BIND_KEY", "reasoning_effort": "COLLAGE_BIND_EFFORT",
                 "enable_thinking": "COLLAGE_BIND_ENABLE_THINKING"},
-    "cutout": {"mode": "COLLAGE_CUTOUT_MODE", "url": "COLLAGE_CUTOUT_URL",
+    "cutout": {"mode": "COLLAGE_CUTOUT_MODE", "device": "COLLAGE_CUTOUT_DEVICE", "url": "COLLAGE_CUTOUT_URL",
                "model": "COLLAGE_CUTOUT_MODEL", "api_key": "COLLAGE_CUTOUT_KEY"},
     "reference_clean": {"url": "COLLAGE_CLEAN_URL", "model": "COLLAGE_CLEAN_MODEL",
                         "api_key": "XUNXING_API_KEY"},
@@ -69,6 +69,8 @@ def configure(path=None):
                     continue
                 if section == "cutout" and field == "mode" and value not in {"api", "birefnet", "birefnet-light"}:
                     raise ValueError("cutout.mode must be api, birefnet or birefnet-light")
+                if section == "cutout" and field == "device" and value not in {"auto", "cpu", "cuda"}:
+                    raise ValueError("cutout.device must be auto, cpu or cuda")
                 if field in {"url", "base_url"}:
                     url = urlsplit(value)
                     if url.scheme not in {"http","https"} or not url.hostname or url.username or url.password:

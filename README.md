@@ -131,6 +131,10 @@ artifacts/analysis-bbox.png 以橙色显示 bbox，青色显示按旋转角度�
 | `birefnet` | 项目内 `models/birefnet-general.onnx`（epoch 244）。 |
 | `birefnet-light` | 项目内 `models/birefnet-general-lite.onnx`（epoch 232）。 |
 
+两个本地模型都支持 `cutout.device`。默认 `auto` 优先使用 CUDA，初始化不可用时使用 CPU。`cpu` 固定使用 CPU，`cuda` 要求 CUDA 执行提供程序成功加载。运行日志会记录选用的设备。两种设备共用原有的 5 张并发上限，GPU 显存需求随并发量增加。
+
+在 NVIDIA 机器的项目虚拟环境中安装项目依赖后，运行 `python -m pip uninstall -y onnxruntime`，再运行 `python -m pip install onnxruntime-gpu`。显卡驱动、CUDA 和 cuDNN 的版本需与所装 GPU 包兼容。[ONNX Runtime CUDA 环境要求](https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html)
+
 默认 Seedream 图像编辑走实测的 `/v1/images/generations`，以 JSON 的 `image` 字段提交参考照片；配置 `/v1/images/edits` 时使用 multipart 上传。两者均请求透明 PNG，固定提示词为「移除照片背景，将主要拍摄对象单一主体抠成一张透明底素材。」接口应返回与输入构图对齐的透明图；流水线将其 alpha 缩放到原图尺寸并随 ZIP 交付。可在 `cutout.api_key` 或 `COLLAGE_CUTOUT_KEY` 中单独指定密钥；默认 Xunxing 域名也支持已有的 `XUNXING_API_KEY`。
 
 轻量 binding 每确定一个需抠像的素材就提交任务，与剩余选片及 360 Reveal 重叠。整批响应的远程 binding 在选片结果返回后立即提交。单进程共享 5 个抠像工作线程；同一任务中的重复素材编号只处理一次。临时网络错误及 HTTP 408、429、500、502、503、504 最多尝试 3 次。下载失败单独重试。重新部署本地权重时可下载 [General Lite](https://github.com/danielgatis/rembg/releases/download/v0.0.0/BiRefNet-general-bb_swin_v1_tiny-epoch_232.onnx) 和 [General](https://github.com/danielgatis/rembg/releases/download/v0.0.0/BiRefNet-general-epoch_244.onnx)。

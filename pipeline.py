@@ -65,10 +65,8 @@ def write_thumbnails(artifacts, reference, sources):
         path = artifacts/"prepared"/(ident + ".jpg")
         log(f"生成选片缩略图 {ident} ← {source.name}")
         try:
-            with pipeline.oriented_photo(source) as image:
-                dims = list(image.size)
-                vlm.save_binding_jpeg(image, path)
-                log(f"写入 prepared/{path.name}，原图 {dims}，缩略图 {image.size}")
+            dims, preview_size = pipeline.save_material_preview(source, path)
+            log(f"写入 prepared/{path.name}，原图 {dims}，缩略图 {preview_size}")
             catalog.append({"id": ident, "asset_id": ident, "filename": source.name,
                             "binding_preview": path.name, "size": dims, "sha256": sha(source)})
         except Exception as exc:

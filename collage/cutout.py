@@ -1,10 +1,12 @@
 """Local ONNX inference for BiRefNet General and General Lite."""
+from contextlib import contextmanager
 from functools import lru_cache
 import os
 from pathlib import Path
 from threading import Lock
-from filelock import FileLock
+from filelock import FileLock, Timeout
 from tempfile import gettempdir
+from time import sleep
 
 import numpy as np
 from PIL import Image
@@ -13,7 +15,26 @@ from PIL.PngImagePlugin import PngInfo
 from . import cutout_api
 from .timings import log
 
-_inference = Lock()
+_session_lock = Lock()
+LOCAL_INFERENCE_LIMIT = 5
+
+
+@contextmanager
+def inference_slot():
+    # All local CLI, server and benchmark processes share these five slots.
+    while True:
+        for index in range(LOCAL_INFERENCE_LIMIT):
+            slot = FileLock(Path(gettempdir()) / f"collage-birefnet-{index}.lock")
+            try:
+                slot.acquire(timeout=0)
+            except Timeout:
+                continue
+            try:
+                yield
+            finally:
+                slot.release()
+            return
+        sleep(0.05)
 
 
 MODEL_DIR = Path(__file__).resolve().parents[1] / "models"
@@ -37,7 +58,7 @@ def model_path():
 
 
 @lru_cache(maxsize=1)
-def session(path):
+def session(path, device):
     import onnxruntime as ort
     if not path.is_file():
         raise FileNotFoundError(f"BiRefNet weights missing: {path}; set COLLAGE_BIREFNET_MODEL")
@@ -45,16 +66,41 @@ def session(path):
     options.intra_op_num_threads = min(6, os.cpu_count() or 1)
     options.inter_op_num_threads = 1
     options.enable_cpu_mem_arena = False
-    return ort.InferenceSession(str(path), options, providers=["CPUExecutionProvider"])
+    if device not in ("cpu", "auto", "cuda"):
+        raise ValueError("cutout.device must be auto, cpu or cuda")
+    cpu, cuda = "CPUExecutionProvider", "CUDAExecutionProvider"
+    if device != "cpu" and cuda in ort.get_available_providers():
+        try:
+            if hasattr(ort, "preload_dlls"):
+                ort.preload_dlls()
+            engine = ort.InferenceSession(str(path), options, providers=[cuda, cpu])
+        except Exception as exc:
+            if device == "cuda":
+                raise RuntimeError("BiRefNet CUDA initialization failed; check CUDA and cuDNN dependencies") from exc
+            log(f"BiRefNet CUDA initialization failed: {exc}; using CPU")
+        else:
+            if cuda in engine.get_providers():
+                if device == "cuda":
+                    engine.disable_fallback()
+                log(f"BiRefNet {path.stem}: CUDA")
+                return engine
+            if device == "auto":
+                log(f"BiRefNet {path.stem}: CUDA unavailable, using CPU")
+                return engine
+    if device == "cuda":
+        raise RuntimeError("BiRefNet CUDA provider unavailable; check onnxruntime-gpu, NVIDIA driver and CUDA/cuDNN dependencies")
+    log(f"BiRefNet {path.stem}: CPU")
+    return ort.InferenceSession(str(path), options, providers=[cpu])
 
 
 def alpha_mask(im, path=None):
     if path is None and os.getenv("COLLAGE_CUTOUT_MODE", "api") == "api" and not legacy_selection():
         return cutout_api.mask(im)
     path = path or model_path()
-    # One resident full-size model across concurrent benchmark workers.
-    with _inference, FileLock(Path(gettempdir())/"collage-birefnet-base.lock"):
-        engine = session(path)
+    with inference_slot():
+        # lru_cache alone allows concurrent misses to load duplicate weights.
+        with _session_lock:
+            engine = session(path, os.getenv("COLLAGE_CUTOUT_DEVICE", "auto"))
         rgb = im.convert("RGB").resize((1024,1024), Image.Resampling.LANCZOS)
         x = np.asarray(rgb, dtype=np.float32)
         x /= max(float(x.max()),1)

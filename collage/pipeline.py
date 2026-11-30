@@ -2,6 +2,7 @@
 import base64
 import io
 import math
+from contextlib import contextmanager
 from contextvars import copy_context
 from queue import Queue
 from concurrent.futures import Future, ThreadPoolExecutor, wait
@@ -24,7 +25,8 @@ def prepare_image(source_file, path, *, allow_mpo=False):
         return list(im.size)
 
 
-def oriented_photo(source_file, *, allow_mpo=True):
+@contextmanager
+def open_static_photo(source_file, *, allow_mpo=True):
     with Image.open(source_file, formats=("PNG", "JPEG", "WEBP")) as source:
         if source.width * source.height > 40_000_000:
             raise ValueError(f"Image dimensions {source.width}x{source.height} exceed 40 megapixels")
@@ -33,7 +35,34 @@ def oriented_photo(source_file, *, allow_mpo=True):
                 source.seek(0)
             else:
                 raise ValueError(f"Expected a static photo; found {source.n_frames} frames in {source.format}")
+        yield source
+
+
+def oriented_photo(source_file, *, allow_mpo=True):
+    with open_static_photo(source_file, allow_mpo=allow_mpo) as source:
         return ImageOps.exif_transpose(source).convert("RGBA")
+
+
+def save_material_preview(source_file, destination):
+    """Create a white-backed selection JPEG and report full oriented source dimensions."""
+    with open_static_photo(source_file) as source:
+        w, h = source.size
+        orientation = source.getexif().get(274, 1)
+        original_size = [h, w] if orientation in (5, 6, 7, 8) else [w, h]
+        if source.format in ("JPEG", "MPO"):
+            scale = min(1, 1024 / max(w, h))
+            target = (max(1, round(w * scale)), max(1, round(h * scale)))
+            source.draft("RGB", target)
+        ImageOps.exif_transpose(source, in_place=True)
+        if "A" in source.getbands() or "transparency" in source.info:
+            rgba = source.convert("RGBA")
+            preview = Image.new("RGB", rgba.size, "white")
+            preview.paste(rgba, mask=rgba.getchannel("A"))
+        else:
+            preview = source if source.mode == "RGB" else source.convert("RGB")
+        preview.thumbnail((1024, 1024), Image.Resampling.LANCZOS)
+        preview.save(destination, format="JPEG", quality=80)
+        return original_size, preview.size
 
 
 def first(run, request):
