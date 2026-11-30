@@ -1,4 +1,4 @@
-﻿"""Stage and HTTP timings, including complete response reads and failed attempts."""
+"""Stage and HTTP timings, including complete response reads and failed attempts."""
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import datetime
@@ -11,6 +11,8 @@ from time import perf_counter
 from urllib.request import ProxyHandler, build_opener
 
 from .storage import save
+
+from . import report  # vendor-patch: 阶段/日志反馈给服务层
 
 # Use direct connections for pipeline requests, including redirected downloads.
 open_url = build_opener(ProxyHandler({})).open
@@ -55,6 +57,7 @@ class Timings:
             with self.log_path.open("a", encoding="utf-8") as stream:
                 stream.write(line+"\n")
             print(line, file=sys.stderr, flush=True)
+        report.emit("log", stage=stage, message=message)
 
     @contextmanager
     def stage(self, name):
@@ -75,6 +78,7 @@ class Timings:
             with self.lock:
                 self.data["stages"][name] = {"seconds": duration, "ok": ok}
                 save(self.path, self.data, indent=2)
+            report.emit("stage_done", stage=name, ok=ok, seconds=duration)
 
     def finish(self):
         with self.lock:

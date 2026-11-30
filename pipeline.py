@@ -8,7 +8,7 @@ from time import perf_counter
 from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
-from collage import light_binding, pipeline, preview, vlm
+from collage import light_binding, pipeline, preview, report, vlm  # vendor-patch: 增加 report
 from collage.timings import Timings, log
 from collage.storage import save, sha
 
@@ -147,6 +147,9 @@ def run_case(case_dir, output_dir=None, cache_dir=None):
                         timings.emit("cache", f"{hit}，匹配总耗时 {(perf_counter()-started)*1000:.0f} ms（含哈希与缓存读取）")
                     analysis = cached_analysis if cached_analysis is not None else vlm.analyze(artifacts, size)
                 save(outputs/"analysis.json", analysis, indent=2)
+                report.emit("artifact", files=["analysis.json"], stage="analysis",  # vendor-patch
+                            meta={"objects": len(analysis["objects"]),
+                                  "layers": len(analysis["layer_order"])})
                 timings.emit(stage, f"已写入 outputs/analysis.json，对象数 {len(analysis['objects'])}")
                 draw("analysis_bbox", preview.analysis_bbox, artifacts, analysis)
                 stage = "assemble"
