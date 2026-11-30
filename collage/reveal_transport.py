@@ -3,12 +3,14 @@ import os
 import json as jsonlib
 import threading
 import time
+from uuid import uuid4
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request
 from .timings import log, urlopen
 from PIL import Image
 from .reveal_download import download_layers
+from .api_config import reveal_steps
 from .storage import read, save, now, fingerprint, sha
 
 BASE = 'https://api.research.360.cn/v1'
@@ -55,13 +57,19 @@ def fetch_batch(task, reference, objects, key, timeout=360, post=None, get=None,
     task=Path(task);task.mkdir(parents=True,exist_ok=True)
     base = os.getenv("COLLAGE_REVEAL_URL", BASE).rstrip("/")
     model = os.getenv("COLLAGE_REVEAL_MODEL", "ecommerce_layer")
+    steps = reveal_steps(model, os.getenv("COLLAGE_REVEAL_STEPS"))
+    version = {} if model == "reveal_layer" else {"version": "v1.1"}
     identity={'reference_sha256':sha(reference),'objects':objects,'model':model,
-              'version':'v1.1','seed':42,'steps':28}
+              **version,'seed':42,'steps':steps}
     if base != BASE:
         identity['base_url'] = base
     digest=fingerprint(identity);mp=task/'request_meta.json'
-    if mp.exists() and read(mp)['sha256']!=digest:raise ValueError('Reveal request changed in an existing task')
-    save(mp,{**identity,'sha256':digest})
+    meta = read(mp) if mp.exists() else {}
+    if meta and meta['sha256']!=digest:raise ValueError('Reveal request changed in an existing task')
+    request_fields = dict(version)
+    if model == "reveal_layer":
+        request_fields["request_id"] = meta.get("request_id") or str(uuid4())
+    save(mp,{**identity,**request_fields,'sha256':digest})
     deadline=time.monotonic()+timeout
     timing_file=task/'timing.json';timings=read(timing_file) if timing_file.exists() else {'started_at':now()}
     def elapsed(stage,started):
@@ -85,9 +93,11 @@ def fetch_batch(task, reference, objects, key, timeout=360, post=None, get=None,
         save(report,records);sleep(delay)
     submitted=task/'submit_response.json'
     if not submitted.exists():
-        payload={'model':model,'version':'v1.1','pipeline_type':'crop','time_out':3600,
-                 'seed':42,'steps':28,'image_boxes':[o['bbox'] for o in objects],
+        payload={'model':model,**request_fields,'pipeline_type':'crop',
+                 'seed':42,'steps':steps,'image_boxes':[o['bbox'] for o in objects],
                  'input':[{'type':'input_image','image_url':'data:image/png;base64,'+base64.b64encode(Path(reference).read_bytes()).decode()}]}
+        if model != "reveal_layer":
+            payload['time_out'] = 3600
         marker=task/'submission_started.json'
         reservation=task/'budget-reserved.json'
         budget_root=Path(read(reservation).get('budget_root',task)) if reservation.exists() else task
@@ -124,7 +134,7 @@ def fetch_batch(task, reference, objects, key, timeout=360, post=None, get=None,
                 if code not in SUBMIT_RETRY_CODES or attempt>=3:raise
     result=read(submitted)
     if result.get('response_status')!=0 or not result.get('task_id'):raise ValueError('Reveal submission rejected; inspect saved response')
-    query={'model':model,'version':'v1.1','task_id':result['task_id']}
+    query={'model':model,**request_fields,'task_id':result['task_id']}
     log(f"{task.name} 360 任务编号 {result['task_id']}")
     qp=task/'query_response.json';result=read(qp) if qp.exists() else {}
     while result.get('status')!='done':

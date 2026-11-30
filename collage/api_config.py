@@ -19,8 +19,20 @@ FIELDS = {
     "reference_clean": {"url": "COLLAGE_CLEAN_URL", "model": "COLLAGE_CLEAN_MODEL",
                         "api_key": "XUNXING_API_KEY"},
     "reveal": {"base_url": "COLLAGE_REVEAL_URL", "model": "COLLAGE_REVEAL_MODEL",
-               "api_key": "360_API_KEY"},
+               "api_key": "360_API_KEY", "steps": "COLLAGE_REVEAL_STEPS"},
 }
+
+
+def reveal_steps(model, value=None):
+    if value is None:
+        return 20 if model == "reveal_layer" else 28
+    if isinstance(value, str) and value.isascii() and value.isdecimal():
+        value = int(value)
+    if type(value) is not int or value < 1:
+        raise ValueError("reveal.steps 必须是正整数")
+    if model == "reveal_layer" and value not in (10, 20, 30):
+        raise ValueError("reveal_layer 的 reveal.steps 只能是 10、20 或 30")
+    return value
 
 
 def configure(path=None):
@@ -39,6 +51,11 @@ def configure(path=None):
             if not isinstance(values, dict) or values.keys() - fields.keys():
                 raise ValueError(f"API 配置 {section} 格式错误，支持字段 {', '.join(fields)}")
             for field, value in values.items():
+                if section == "reveal" and field == "steps":
+                    if type(value) is not int:
+                        raise ValueError("reveal.steps 必须是正整数")
+                    overrides[fields[field]] = str(value)
+                    continue
                 if not isinstance(value, str):
                     raise ValueError(f"{section}.{field} 必须是字符串")
                 value = value.strip()
@@ -60,4 +77,9 @@ def configure(path=None):
         os.environ.setdefault("COLLAGE_VLM_KEY", os.environ["YIBU_API_KEY"])
     os.environ.setdefault("COLLAGE_VLM_MODEL", "gpt-6.2-sol")
     os.environ.setdefault("COLLAGE_BIND_MODEL", "qwen3.8-flash")
+    model = overrides.get("COLLAGE_REVEAL_MODEL", os.getenv("COLLAGE_REVEAL_MODEL", "ecommerce_layer"))
+    steps = overrides.get("COLLAGE_REVEAL_STEPS")
+    if steps is None and "COLLAGE_REVEAL_MODEL" not in overrides:
+        steps = os.getenv("COLLAGE_REVEAL_STEPS")
+    overrides["COLLAGE_REVEAL_STEPS"] = str(reveal_steps(model, steps))
     os.environ.update(overrides)
