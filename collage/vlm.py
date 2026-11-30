@@ -119,11 +119,17 @@ def ask(stage, context, images, output_schema):
         effort = "medium" if model.split("/")[-1] in {"gpt-6.1-sol", "gpt-6.2-sol"} else "default"
     payload = {"model": model, "messages": [{"role": "user", "content": parts}],
                "response_format": {"type": "json_object"}}
-    if effort != "default":
+    thinking = os.getenv("COLLAGE_BIND_ENABLE_THINKING") if binding_stage and model.split("/")[-1].startswith("qwen") else None
+    if thinking is not None:
+        if thinking not in ("true", "false"):
+            raise ValueError("COLLAGE_BIND_ENABLE_THINKING must be true or false")
+        payload["enable_thinking"] = thinking == "true"
+    elif effort != "default":
         payload["reasoning_effort"] = effort
     req = Request(url, data=json.dumps(payload).encode(),
                   headers={"Content-Type": "application/json", "Authorization": "Bearer " + key})
-    log(f"模型 {model}，reasoning_effort={effort}，图片 {len(images)} 张，请求体 {len(req.data)/1048576:.2f} MiB")
+    setting = f"enable_thinking={thinking}" if thinking is not None else f"reasoning_effort={effort}"
+    log(f"模型 {model}，{setting}，图片 {len(images)} 张，请求体 {len(req.data)/1048576:.2f} MiB")
     choice = request_choice(req)
     log("已读取模型回复，开始解析 JSON")
     if choice.get("finish_reason") not in ("stop", None):

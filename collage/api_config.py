@@ -13,7 +13,8 @@ FIELDS = {
     "analysis": {"url": "COLLAGE_ANALYSIS_URL", "model": "COLLAGE_VLM_MODEL",
                  "api_key": "COLLAGE_ANALYSIS_KEY", "reasoning_effort": "COLLAGE_ANALYSIS_EFFORT"},
     "binding": {"url": "COLLAGE_BIND_URL", "model": "COLLAGE_BIND_MODEL",
-                "api_key": "COLLAGE_BIND_KEY", "reasoning_effort": "COLLAGE_BIND_EFFORT"},
+                "api_key": "COLLAGE_BIND_KEY", "reasoning_effort": "COLLAGE_BIND_EFFORT",
+                "enable_thinking": "COLLAGE_BIND_ENABLE_THINKING"},
     "cutout": {"mode": "COLLAGE_CUTOUT_MODE", "url": "COLLAGE_CUTOUT_URL",
                "model": "COLLAGE_CUTOUT_MODEL", "api_key": "COLLAGE_CUTOUT_KEY"},
     "reference_clean": {"url": "COLLAGE_CLEAN_URL", "model": "COLLAGE_CLEAN_MODEL",
@@ -51,6 +52,11 @@ def configure(path=None):
             if not isinstance(values, dict) or values.keys() - fields.keys():
                 raise ValueError(f"API 配置 {section} 格式错误，支持字段 {', '.join(fields)}")
             for field, value in values.items():
+                if section == "binding" and field == "enable_thinking":
+                    if type(value) is not bool:
+                        raise ValueError("binding.enable_thinking 必须是 JSON 布尔值 true 或 false")
+                    overrides[fields[field]] = "true" if value else "false"
+                    continue
                 if section == "reveal" and field == "steps":
                     if type(value) is not int:
                         raise ValueError("reveal.steps 必须是正整数")
