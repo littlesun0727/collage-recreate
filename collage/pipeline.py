@@ -9,7 +9,7 @@ from concurrent.futures import Future, ThreadPoolExecutor, wait
 from zipfile import ZipFile
 from PIL import Image, ImageOps
 
-from . import background, cutout, reveal, vlm
+from . import background, cutout, report, reveal, vlm  # vendor-patch: 增加 report
 from .object_roles import is_customer_photo
 from .timings import log
 from .storage import read, save, sha
@@ -240,6 +240,8 @@ def deliver(run, analysis, catalog, bindings, files, outputs=None, masks=None, c
         save(run/"scene.tmp", scene, indent=2)
         archive.write(run/"scene.tmp", "scene.json")
     (run/"scene.tmp").replace(outputs/"scene.json")
+    report.emit("artifact", files=["scene.json"], stage="scene",  # vendor-patch: 阶段一交付
+                meta={"layers": len(layers)})
     (run/"delivery.tmp").replace(outputs/"delivery.zip")
     log(f"已发布 scene.json 和 delivery.zip，共 {len(layers)} 层")
 
@@ -301,11 +303,17 @@ def assemble(run, outputs, analysis, catalog, timings=None, originals=None, *, c
             assets.put(None)
 
     with ThreadPoolExecutor(max_workers=4) as workers:
+        def spread(fn, *args):
+            # vendor-patch: 线程池不会继承 ContextVar，这些线程里要写日志、报阶段进度，
+            # 必须各自带一份任务上下文（report 的上报口就是按 context 隔离的）。
+            # 每次 submit 都要重新 copy：同一个 Context 不能被多个线程同时进入。
+            return workers.submit(copy_context().run, fn, *args)
+
         clean = None
         if cached_layers is None and bg.get("background_type") == "reference_clean":
-            clean = workers.submit(measured, "reference_clean", background.clean, run, bg, analysis["reference_size"])
-        masks = workers.submit(measured, "cutout_masks", batch_masks, run, iter(assets.get, None), originals)
-        binding = workers.submit(measured, "binding", bind)
+            clean = spread(measured, "reference_clean", background.clean, run, bg, analysis["reference_size"])
+        masks = spread(measured, "cutout_masks", batch_masks, run, iter(assets.get, None), originals)
+        binding = spread(measured, "binding", bind)
         def compose(layers, files, size, hidden):
             from . import preview
             materials = catalog.result() if isinstance(catalog, Future) else catalog
@@ -335,7 +343,7 @@ def assemble(run, outputs, analysis, catalog, timings=None, originals=None, *, c
             return preview.compose(size, scene, draw)
 
         if cached_layers is None:
-            layers = workers.submit(measured, "reveal", extract_and_save, run, analysis, clean, compose)
+            layers = spread(measured, "reveal", extract_and_save, run, analysis, clean, compose)
         bindings = binding.result()
         materials = catalog.result() if isinstance(catalog, Future) else catalog
         if cached_layers is None:
