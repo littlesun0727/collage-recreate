@@ -7,6 +7,7 @@ from uuid import uuid4
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request
+from .concurrency import service_slot
 from .timings import log, urlopen
 from PIL import Image
 from .reveal_download import download_layers
@@ -51,6 +52,7 @@ def http(url, json=None, headers=None, timeout=120):
     result=Response();result.content=content;return result
 
 
+@service_slot("reveal", "COLLAGE_REVEAL_CONCURRENCY")
 def fetch_batch(task, reference, objects, key, timeout=360, post=None, get=None, sleep=time.sleep):
     """Retry explicit gateway failures within the run budget; retain uncertain submits."""
     post=post or http;get=get or http

@@ -15,11 +15,11 @@ FIELDS = {
     "binding": {"url": "COLLAGE_BIND_URL", "model": "COLLAGE_BIND_MODEL",
                 "api_key": "COLLAGE_BIND_KEY", "reasoning_effort": "COLLAGE_BIND_EFFORT",
                 "enable_thinking": "COLLAGE_BIND_ENABLE_THINKING"},
-    "cutout": {"mode": "COLLAGE_CUTOUT_MODE", "device": "COLLAGE_CUTOUT_DEVICE", "url": "COLLAGE_CUTOUT_URL",
+    "cutout": {"concurrency": "COLLAGE_CUTOUT_CONCURRENCY", "mode": "COLLAGE_CUTOUT_MODE", "device": "COLLAGE_CUTOUT_DEVICE", "url": "COLLAGE_CUTOUT_URL",
                "model": "COLLAGE_CUTOUT_MODEL", "api_key": "COLLAGE_CUTOUT_KEY"},
     "reference_clean": {"url": "COLLAGE_CLEAN_URL", "model": "COLLAGE_CLEAN_MODEL",
                         "api_key": "XUNXING_API_KEY"},
-    "reveal": {"base_url": "COLLAGE_REVEAL_URL", "model": "COLLAGE_REVEAL_MODEL",
+    "reveal": {"concurrency": "COLLAGE_REVEAL_CONCURRENCY", "base_url": "COLLAGE_REVEAL_URL", "model": "COLLAGE_REVEAL_MODEL",
                "api_key": "360_API_KEY", "steps": "COLLAGE_REVEAL_STEPS"},
 }
 
@@ -52,6 +52,11 @@ def configure(path=None):
             if not isinstance(values, dict) or values.keys() - fields.keys():
                 raise ValueError(f"API 配置 {section} 格式错误，支持字段 {', '.join(fields)}")
             for field, value in values.items():
+                if field == "concurrency":
+                    if type(value) is not int or value < 1:
+                        raise ValueError(f"{section}.concurrency must be a positive integer")
+                    overrides[fields[field]] = str(value)
+                    continue
                 if section == "binding" and field == "enable_thinking":
                     if type(value) is not bool:
                         raise ValueError("binding.enable_thinking 必须是 JSON 布尔值 true 或 false")

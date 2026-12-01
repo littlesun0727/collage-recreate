@@ -1,12 +1,9 @@
 """Local ONNX inference for BiRefNet General and General Lite."""
-from contextlib import contextmanager
 from functools import lru_cache
 import os
 from pathlib import Path
 from threading import Lock
-from filelock import FileLock, Timeout
-from tempfile import gettempdir
-from time import sleep
+from .concurrency import service_slot
 
 import numpy as np
 from PIL import Image
@@ -16,25 +13,6 @@ from . import cutout_api
 from .timings import log
 
 _session_lock = Lock()
-LOCAL_INFERENCE_LIMIT = 5
-
-
-@contextmanager
-def inference_slot():
-    # All local CLI, server and benchmark processes share these five slots.
-    while True:
-        for index in range(LOCAL_INFERENCE_LIMIT):
-            slot = FileLock(Path(gettempdir()) / f"collage-birefnet-{index}.lock")
-            try:
-                slot.acquire(timeout=0)
-            except Timeout:
-                continue
-            try:
-                yield
-            finally:
-                slot.release()
-            return
-        sleep(0.05)
 
 
 MODEL_DIR = Path(__file__).resolve().parents[1] / "models"
@@ -97,7 +75,7 @@ def alpha_mask(im, path=None):
     if path is None and os.getenv("COLLAGE_CUTOUT_MODE", "api") == "api" and not legacy_selection():
         return cutout_api.mask(im)
     path = path or model_path()
-    with inference_slot():
+    with service_slot("birefnet", "COLLAGE_CUTOUT_CONCURRENCY", default=5):
         # lru_cache alone allows concurrent misses to load duplicate weights.
         with _session_lock:
             engine = session(path, os.getenv("COLLAGE_CUTOUT_DEVICE", "auto"))

@@ -65,7 +65,7 @@ def test_local_inference_capacity(monkeypatch, tmp_path):
 
     engine = SimpleNamespace(run=infer, get_inputs=lambda: [SimpleNamespace(name="x")])
     monkeypatch.setattr(cutout, "session", lambda path, device: engine)
-    monkeypatch.setattr(cutout, "gettempdir", lambda: tmp_path)
+    monkeypatch.setattr("collage.concurrency.gettempdir", lambda: tmp_path)
 
     def mask():
         start.wait(timeout=10)

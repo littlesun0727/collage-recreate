@@ -17,7 +17,13 @@ from .cutout import subject
 
 def analysis_bbox(run, analysis):
     with Image.open(run/"prepared/reference.png") as image:
-        canvas = image.convert("RGB")
+        canvas = draw_analysis_bbox(image, analysis)
+    canvas.save(run/"analysis-bbox.png")
+    log("已写入 artifacts/analysis-bbox.png")
+
+
+def draw_analysis_bbox(image, analysis):
+    canvas = image.convert("RGB")
     if list(canvas.size) != analysis["reference_size"]:
         canvas = canvas.resize(tuple(analysis["reference_size"]), Image.Resampling.LANCZOS)
     draw = ImageDraw.Draw(canvas)
@@ -36,8 +42,7 @@ def analysis_bbox(run, analysis):
         rect = draw.textbbox((x, y), name)
         draw.rectangle(rect, fill="#18202b")
         draw.text((x, y), name, fill="white")
-    canvas.save(run/"analysis-bbox.png")
-    log("已写入 artifacts/analysis-bbox.png")
+    return canvas
 
 
 def photo(run, obj, layers, originals=None, archive=None, *, foreground=False, masks=None):

@@ -2,6 +2,8 @@
 import base64
 import io
 import math
+import os
+from threading import Lock
 from contextlib import contextmanager
 from contextvars import copy_context
 from queue import Queue
@@ -106,7 +108,17 @@ def write_png_tile(archive, path, canvas_size):
 
 
 # Shared by concurrent benchmark cases and HTTP jobs in this process.
-_MASK_WORKERS = ThreadPoolExecutor(max_workers=5, thread_name_prefix="cutout")
+_mask_pool_lock = Lock()
+_mask_pool = None
+
+
+def mask_pool():
+    global _mask_pool
+    with _mask_pool_lock:
+        if _mask_pool is None:
+            count = int(os.getenv("COLLAGE_CUTOUT_CONCURRENCY", "5"))
+            _mask_pool = ThreadPoolExecutor(max_workers=count, thread_name_prefix="cutout")
+        return _mask_pool
 
 
 def required_assets(analysis, catalog, bindings):
@@ -128,7 +140,7 @@ def batch_masks(run, assets, originals):
     try:
         for asset in assets:
             if asset["id"] not in futures:
-                futures[asset["id"]] = _MASK_WORKERS.submit(copy_context().run, build_mask, run, asset, originals)
+                futures[asset["id"]] = mask_pool().submit(copy_context().run, build_mask, run, asset, originals)
         return {ident: future.result() for ident, future in futures.items()}
     finally:
         for future in futures.values():
