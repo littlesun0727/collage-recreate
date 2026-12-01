@@ -252,18 +252,43 @@ def publish_outputs(root, key, outputs, reference=None, replaces=None):
             shutil.copyfile(outputs/name, staged/name)
         with FileLock(str(index) + ".lock", timeout=5):
             entries = read(index) if index.exists() else {}
+            if replaces and replaces not in entries:
+                log("原模板已被另一任务升级，保留已发布的高清包")
+                return False
+            old_name = entries.get(replaces or key)
             name = uuid4().hex
             staged.rename(root/name)
             try:
+                if reference is not None:
+                    with Image.open(reference) as image:
+                        size = image.size
+                    reference_match.record(root, key, name, reference, size)
+                if replaces:
+                    del entries[replaces]
                 entries[key] = name
                 save(index, entries, indent=2)
             except Exception:
                 shutil.rmtree(root/name)
                 raise
-            if reference is not None:
-                with Image.open(reference) as image:
-                    size = image.size
-                reference_match.record(root, key, name, reference, size, replaces)
+            if old_name and old_name not in entries.values():
+                retire_snapshot(root, old_name)
+                reference_match.retire_folder(root, old_name)
+            return True
+
+
+def retire_snapshot(root, name):
+    folder = root/name
+    if Path(name).name != name or folder.resolve() != root.resolve()/name or not folder.is_dir():
+        return
+    files = list(folder.iterdir())
+    if {p.name for p in files} != {"analysis.json", "scene.json", "delivery.zip"}:
+        return
+    try:
+        for p in files:
+            p.unlink()
+        folder.rmdir()
+    except OSError as exc:
+        log(f"高清包已发布，旧包清理未完成：{exc}")
 
 
 def index_history(root, history):

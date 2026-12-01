@@ -46,6 +46,8 @@ def test_reference_variants_use_correct_canvas_and_promote_detail(monkeypatch):
 
         run(low)
         assert calls == ["analyze", "clean"]
+        low_key = output_cache.reference_key(case/"artifacts/prepared/reference.png")
+        old_folder = cache/read(cache/"catalog_cache.json")[low_key]
         for ratio in (.73, .66, .87):
             scene = run(low.resize((round(300*ratio), round(240*ratio)), Image.Resampling.LANCZOS))
             assert scene["canvas_size"] == [300, 240] and not calls
@@ -57,11 +59,16 @@ def test_reference_variants_use_correct_canvas_and_promote_detail(monkeypatch):
         assert not calls
         assert run(original)["canvas_size"] == [600, 480]
         assert calls == ["clean"]
+        high_key = output_cache.reference_key(case/"artifacts/prepared/reference.png")
+        entries = read(cache/"catalog_cache.json")
+        assert set(entries) == {high_key} and not old_folder.exists()
+        assert len(list(cache.glob("*/delivery.zip"))) == 1
+        assert reference_match.known(cache, low_key) is None
         assert run(low)["canvas_size"] == [600, 480] and not calls
 
         # Legacy entries without the sidecar still work and can acquire a fingerprint.
         (cache/reference_match.DATABASE).unlink()
-        assert run(low)["canvas_size"] == [300, 240] and not calls
+        assert run(original)["canvas_size"] == [600, 480] and not calls
         assert (cache/reference_match.DATABASE).is_file()
         (cache/reference_match.DATABASE).unlink()
         assert output_cache.index_history(cache, case) == (1, 0, 0)

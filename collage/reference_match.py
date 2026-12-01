@@ -79,6 +79,15 @@ def record(root, key, folder, path, size, replaces=None):
             db.execute("UPDATE refs SET preferred=? WHERE key=? OR preferred=?", (key, replaces, replaces))
 
 
+def retire_folder(root, folder):
+    if not (root/DATABASE).is_file():
+        return
+    with closing(sqlite3.connect(root/DATABASE)) as db, db:
+        for table in ("details", "regions"):
+            db.execute(f"DELETE FROM {table} WHERE key IN (SELECT key FROM refs WHERE folder=?)", (folder,))
+        db.execute("DELETE FROM refs WHERE folder=?", (folder,))
+
+
 def known(root, key):
     if not (root/DATABASE).is_file():
         return None

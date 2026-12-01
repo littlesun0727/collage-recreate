@@ -160,9 +160,9 @@ def run_case(case_dir, output_dir=None, cache_dir=None):
             if cache_key is not None and cached_layers is None:
                 try:
                     if cached_analysis is None or output_cache.read_layers(outputs, analysis) is not None:
-                        output_cache.publish_outputs(cache_root, cache_key, outputs, reference_path, replaces)
-                        timings.emit("cache", f"已登记模板 {cache_key[:12]}" +
-                                     (f"，升级自 {replaces[:12]}" if replaces else ""))
+                        if output_cache.publish_outputs(cache_root, cache_key, outputs, reference_path, replaces):
+                            timings.emit("cache", f"已登记模板 {cache_key[:12]}" +
+                                         (f"，升级自 {replaces[:12]}" if replaces else ""))
                 except Exception as exc:
                     timings.emit("cache", f"缓存写入失败：{type(exc).__name__}")
             timings.emit("case", f"交付完成 {outputs}；预览问题 {len(issues)} 项")

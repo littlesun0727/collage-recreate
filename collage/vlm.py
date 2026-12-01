@@ -84,8 +84,7 @@ def save_binding_jpeg(image, destination):
     preview.save(destination, format="JPEG", quality=80)
 
 
-def ask(stage, context, images, output_schema):
-    prompt = (contracts.ROOT / "prompts" / (stage + ".md")).read_text(encoding="utf-8")
+def render_prompt(prompt, stage, context, output_schema):
     pixel_analysis = stage == "analyze" and context["coordinate_space"] == "pixel"
     if pixel_analysis:
         w, h = context["reference_size"]
@@ -94,8 +93,13 @@ def ask(stage, context, images, output_schema):
         instructions = "整图坐标使用 0～1000，分别按宽、高归一化。"
     prompt = prompt.replace("{{BBOX_COORDINATES}}", instructions)
     prompt = prompt.replace("{{REFERENCE_COORDINATES}}", "参考图坐标单位为像素；source_crop 相对客户原图归一化。")
-    parts = [{"type": "text", "text": prompt + "\n" + json.dumps(context, ensure_ascii=False)
-              + "\n输出 JSON Schema\n" + json.dumps(output_schema, ensure_ascii=False)}]
+    return prompt + "\n" + json.dumps(context, ensure_ascii=False) + "\n输出 JSON Schema\n" + json.dumps(output_schema, ensure_ascii=False)
+
+
+def ask(stage, context, images, output_schema):
+    prompt = (contracts.ROOT / "prompts" / (stage + ".md")).read_text(encoding="utf-8")
+    pixel_analysis = stage == "analyze" and context["coordinate_space"] == "pixel"
+    parts = [{"type": "text", "text": render_prompt(prompt, stage, context, output_schema)}]
     for label, path in images:
         log(f"编码请求图片 {label}，格式 {'JPEG 缩略图' if stage in ('bind', 'classify') else 'PNG'}")
         if stage in ("bind", "classify"):
