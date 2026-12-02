@@ -36,11 +36,11 @@ def test_reference_variants_use_correct_canvas_and_promote_detail(monkeypatch):
         case, cache = root/"case", root/"cache"
         photos = case/"inputs/photos"
         photos.mkdir(parents=True)
-        save(case/"inputs/catalog.json", {"reference": "r.png", "materials": {}})
 
-        def run(image):
+        def run(image, filename="r.png"):
             calls.clear()
-            image.save(photos/"r.png")
+            save(case/"inputs/catalog.json", {"reference": filename, "materials": {}})
+            image.save(photos/filename)
             dest = entry.run_case(case, cache_dir=cache)
             return read(dest/"scene.json")
 
@@ -57,6 +57,18 @@ def test_reference_variants_use_correct_canvas_and_promote_detail(monkeypatch):
         assert scene["layers"][0]["source"]["size"] == scene["canvas_size"]
         assert run(low.resize(original.size, Image.Resampling.BICUBIC))["canvas_size"] == [300, 240]
         assert not calls
+        with monkeypatch.context() as direct:
+            def unexpected(*args):
+                raise AssertionError("Cache hit should skip detail sampling, cleaning and Reveal")
+
+            direct.setattr(reference_match, "higher_detail", unexpected)
+            direct.setattr(entry.pipeline.reveal, "extract", unexpected)
+            direct.setattr(entry.pipeline.background, "clean", unexpected)
+            assert run(original)["canvas_size"] == [300, 240] and not calls
+            assert run(original.convert("RGB"), "r.jpeg")["canvas_size"] == [300, 240] and not calls
+            assert read(cache/"catalog_cache.json") == {low_key: old_folder.name}
+
+        monkeypatch.setattr(output_cache, "UPGRADE_HIGHER_DETAIL", True)
         assert run(original)["canvas_size"] == [600, 480]
         assert calls == ["clean"]
         high_key = output_cache.reference_key(case/"artifacts/prepared/reference.png")

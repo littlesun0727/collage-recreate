@@ -25,6 +25,10 @@ from .storage import read, save
 from .timings import log
 
 
+# Temporarily prefer the verified fixed layers even when the input has more detail.
+UPGRADE_HIGHER_DETAIL = False
+
+
 @dataclass
 class CachedLayers:
     order: list
@@ -230,7 +234,7 @@ def lookup_reference(root, key, size, path):
     left, top, right, bottom = match.box
     visible = (right-left, bottom-top)
     full_frame = match.box == (0, 0, *match.size)
-    upgrade = reference_match.higher_detail(root, path, size, match)
+    upgrade = UPGRADE_HIGHER_DETAIL and reference_match.higher_detail(root, path, size, match)
     log(f"相似命中 {match.key[:12]}，模板 {match.size}，裁切 {match.box}，本次 {size}，细节升级={upgrade}")
     if upgrade or layers is None:
         log("复用版式理解，基于本次参考图重建固定层")
